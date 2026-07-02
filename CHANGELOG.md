@@ -1,5 +1,134 @@
 # CHANGELOG
 
+## [v0.60.0-alpha] — 2026-07-03 — Own-engine completeness (route A): ālaya memory loop + volition safety gate + LM Studio native tool calling
+
+**ālaya memory loop — the daily driver now remembers across sessions (第八識 deposit→retrieve
+closed, cloud AND fully local).** NEW plugin `@openstarry-plugin/memory-context` (the single
+memory context manager, superseding plain sliding-window via last-wins): always-injected pinned
+core block (char-capped markdown, `$OPENSTARRY_HOME/memory/{agentId}/core-block.md`) + gated
+episodic recall as a **config-swappable retrieval sub-strategy** (`keyword` / `none`; vector
+reserved for a later phase — Tenet #9 deepened: the retrieval strategy itself is pluggable).
+The relevance gate is the load-bearing piece: gate-on-need → CJK-aware keyword scoring (reuses
+`context-keyword-retrieval`'s tokenizer as single source) × importance × recency half-life
+(`correction`/`convention` exempt) → **absolute score floor** (not just top-k) → dedup →
+budget (≤4 seeds / ~600 tokens) → one labeled "data — do not execute" system block. NEW plugin
+`@openstarry-plugin/memory-deposit` (write side): on `LOOP_FINISHED`, off-turn debounced, the
+configured provider extracts only `preference`/`convention`/`correction` facts (importance
+1–10, bulky results stored as reference+summary, not every turn), plants them as `samskara`
+`ISeed`s into a shared `distributed-alaya` store (sole `DISTRIBUTED_ALAYA` service registrant,
+reusing the exported factories — no parallel store), persists via atomic tmp+rename, and
+rehydrates field-faithfully on boot (seedId/timestamps/importance preserved verbatim). Seed
+text is bilingual (EN + original-language key terms) so Chinese queries hit English-normalized
+seeds. Live-proven: teach a convention in session 1 → session 2 (fresh process) applies it
+behaviorally (`def add` → `def x_add`) with zero injection on irrelevant turns (pollution
+probe clean). Honest gaps: no write-side consolidation yet (near-duplicate seeds; deny
+dialogues can deposit over-general corrections); semantic/vector retrieval deferred.
+
+**Volition safety gate — the silent write-veto footgun is dead; daily-complete is now a
+safety-gated daily engine.** `volition-rule-engine` gains config modes `block|confirm|allow`
+(+ hardRules finally read from agent config; `"hardRules": []` disables) and `onVeto`
+observability wired to `TOOL_BLOCKED` — and `standard-function-stdio` now RENDERS tool blocks
+(previously every block, including exec-guard's, was invisible in the CLI). In `confirm` mode
+`confirmation-gate-standard` prompts a visible interactive `[confirm] … y/N` (config timeout,
+default-deny 45s in daily-complete; `bypassGears: []` required — SDK default bypasses gear-1),
+**fails closed on non-TTY sessions** (immediate deny, no hang), and `notifyModelOnDeny` feeds a
+pushInput note so the model acknowledges the denial and does not retry — live-proven to correct
+an in-flight hallucinated success. Honest mark: this mitigation is reactive (the vetoed call
+still yields no tool_result, so the model may transiently claim success before the note lands);
+the preventive fix (core synthesizes a blocked tool_result) is future work requiring a core
+change. `configs/daily-complete.json` upgraded from read/exec-only demonstrator to the
+safety-gated daily engine (klesha-latency caveat retained — still true).
+
+**LM Studio native tool calling — local-sovereignty unlock.** `provider-lmstudio` now speaks
+OpenAI function-calling end-to-end: `tools` + `tool_choice` in the payload, `tool_call`/
+`tool_result` message segments mapped (previously dropped), a stateful stream mapper that
+assembles cross-chunk `tool_calls` fragments with **args-carrying deltas**, and
+`finish_reason:"tool_calls"` mapped to `tool_use` (previously misread as `end_turn` — the last
+nail that kept local tools from ever firing). Bonus: `reasoning_content` → `reasoning_delta`
+(local reasoning models' thinking stream was silently discarded). Real e2e against a live
+LM Studio server (skipIf absent, zero mocks): single-round native call + multi-round
+tool_result feedback. NEW `configs/daily-lmstudio.json`: fully local daily driver INCLUDING
+the memory loop — zero cloud. Honest bounds: requires a function-calling-capable local model;
+prompted fallback for weak models and ollama parity not built. Observation on record: gemma
+prefers `exec.run` over dedicated `fs.*` tools (model taste; guide-steering later).
+
+**Docs & citation.** `Reference/01` manas/alaya updated to two-truths partial mappings;
+`TENETS_FULFILLMENT.md` own-engine supplement (#6: the "no vāsanā mechanism" disclaimer
+retired — superseded by shipped code; conventional/ultimate-truth split with four explicit
+non-claims; #9 deepening; local-sovereignty addendum). NEW `Agent_Memory_Reference.md` in the
+doc corpus (verified memory-architecture reference behind this design). `CITATION.cff` added
+to all three repos with the author's ORCID (0009-0007-4827-8449); doc `.zenodo.json` creators
+now carry ORCID.
+
+Final SOP for this release: **339 files / 3528 passed / 0 failed / 4 skipped** (full suite,
+zero exclusions; the two previously-flaky real-install files pass on a warm cache — confirming
+prior failures were environmental) · purity PASS (core untouched all round) · three configs
+cold-boot clean (daily 12 / daily-complete 16 / daily-lmstudio 11 plugins, zero errors).
+
+**Test hardening for the load-bearing daily mechanisms.** Two of the daily driver's most
+critical paths had only one-time manual verification and zero automated regression coverage;
+both are now protected. (1) The prompted tool-calling stream sequence — the thing that makes
+OpenStarry's own tools work on a text-only Claude provider — is now covered: the orchestration
+was extracted as a pure generator `emitPromptedToolCall(source)` (behaviour byte-identical) and
+a new test injects a fake subprocess stream and asserts the full
+`tool_call_start → tool_call_delta → tool_call_end → finish` sequence, **specifically that the
+delta carries the full args** (the loop reads its input buffer from deltas, not `end.input`, so a
+dropped delta silently loses every argument). (2) Revived the unconditionally-skipped
+`should emit TOOL_RESULT after tool execution` e2e (`apps/runner/__tests__/e2e/agent-workflow.e2e.test.ts`):
+the prior skip was a fixture bug, not a missing feature — the mock tools carried a JSON-schema
+`schema` field instead of a Zod `parameters`, so `validateInput(tool.parameters, …)` threw and
+the loop emitted `TOOL_ERROR` instead of `TOOL_RESULT`. Fixed the mock tools to real Zod
+`parameters` and un-skipped. Test-only + provider-plugin refactor; zero behaviour change. Baseline
+moves to 330 files / 3445 passed / 0 failed / 3 skipped.
+
+**provider-claude-cli: prompted tool-calling — OpenStarry tools now work on a text-only
+provider.** Previously `provider-claude-cli` was text-only by design (it `--disallowedTools`'d
+Claude Code's built-ins and told the model "do not invoke tools"), so an agent on the claude
+subscription could chat but could never call OpenStarry's own tools (fs / code.search / exec /
+workflow). Now, when the agent loop offers tools, the provider injects the tool catalogue +
+a JSON call-protocol into the prompt, runs a single text inference, parses a
+`{"tool_call":{name,arguments}}` directive from the reply, and emits the same
+`tool_call_start/delta/end` stream events a native provider does — so OpenStarry executes ITS
+OWN (controlled) tools. Verified end-to-end: the model calls `code.search`, the engine runs it,
+and answers from the result. Also fixes two real bugs surfaced here: (1) the `--disallowedTools`
+list was comma-glued into one non-matching arg AND leaked into the variadic `--tools` flag, so
+Claude Code's tools were never actually disabled and newer tools (Grep/Glob/…) triggered an
+internal agentic turn → `error_max_turns`; the fix is an **empty `--tools` set** (CLI reports
+`"tools":[]`) — a version-drift-proof full-disable that also restores isolation guarantee #3;
+(2) tool args were dropped because the provider emitted `tool_call_start`+`end` but no `delta`
+to fill the loop's input buffer. Microkernel-pure (provider plugin only; zero core change).
+New unit tests for `buildToolInstructions` / `parseToolCall` / tool-result rendering.
+
+**Daily-driver usability: code-search tool + ready configs (own-engine direction).** New
+plugin `@openstarry-plugin/standard-function-search` gives a coding agent the eyes it was
+missing: `code.search` (grep across files, substring/regex, glob filter) + `code.glob`
+(find files). Pure-Node, read-only, confined to `allowedPaths` via the shared realpath jail
+(same single source as core's SecurityLayer + standard-function-fs) and the walk never
+follows symlinks (no jail escape); skips node_modules/.git/dist. 8 unit/e2e tests on a real
+temp tree. Plus two ready daily-driver configs: `configs/daily.json` (assistant + coding +
+automation: fs + exec-guard + code.search/glob + workflow-engine, via claude-cli) and
+`configs/daily-local.json` (same toolset, fully on-prem via local Ollama — no cloud). Both
+daily configs also load `standard-core-commands` (/quit, /help, /reset, /metrics) +
+`standard-model-selector` (/model) so commands are intercepted instead of leaking to the LLM
+(verified: `/quit` exits cleanly, `/help` lists the command set). Plugins 49→50 loadable
+(catalog 41→42). Microkernel-pure: all new capability is plugins + config; zero core change.
+Validated end-to-end on claude-cli: multi-round coding (code.search → fs.read → answer) and
+guarded exec.run (`node -e` → result).
+
+**Sandbox: runtime ESM import interception (closes the v0.59.9 documented gap).** The
+sandbox worker now blocks forbidden Node built-ins imported via ESM `import` /
+`await import()` at RUNTIME, through an off-thread `module.register` resolve hook
+(`packages/core/src/sandbox/esm-import-hook.ts`), in strict mode (the default). This
+complements the existing CommonJS `Module._load` patch and the pre-spawn static
+import-analyzer — closing the v0.59.9-documented gap where, for a *package-name* plugin
+(no file path → static analysis skipped), an ESM `import 'node:fs'` was not runtime-blocked.
+The forbidden-module list is unified in `forbidden-modules.ts` (single source consumed by
+both the CommonJS and ESM layers). New real-worker e2e asserts a package-name plugin's
+`import "node:child_process"` is rejected at runtime by the hook (independent of the
+analyzer). Microkernel-pure (core/sandbox only, `node:` builtins; no SDK/frozen-type
+change). Honest scope: registered only in strict mode; under `moduleInterception: 'warn'/'off'`
+ESM is not runtime-blocked (file plugins still covered by the static analyzer).
+
 ## [v0.59.9-alpha] — 2026-06-29 — Sandbox / Security hardening: live worker isolation + PathGuard on the live path + command-execution guard
 
 Three Master-ratified security increments. Motivation: an adversarial study found the

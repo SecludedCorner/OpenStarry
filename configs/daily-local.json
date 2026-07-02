@@ -1,0 +1,51 @@
+{
+  "identity": {
+    "id": "daily-local",
+    "name": "Daily Driver (On-Prem / Ollama)",
+    "description": "Fully local daily-driver: same assistant + coding + automation toolset as daily.json, but inference runs on a LOCAL Ollama model — no cloud, data stays on the machine. Sovereignty by Tenet (provider is a plugin). Requires Ollama running (auto-detected at 127.0.0.1:11434) with the chosen model pulled (e.g. `ollama pull qwen2.5-coder`).",
+    "version": "0.1.0"
+  },
+  "cognition": {
+    "provider": "ollama",
+    "model": "llama3.2",
+    "temperature": 0.7,
+    "maxTokens": 8192,
+    "maxToolRounds": 12
+  },
+  "capabilities": {
+    "tools": [
+      "fs.read", "fs.write", "fs.list", "fs.mkdir", "fs.delete",
+      "exec.run",
+      "code.search", "code.glob",
+      "workflow:execute", "workflow:status"
+    ],
+    "allowedPaths": ["."]
+  },
+  "policy": {
+    "maxConcurrentTools": 1,
+    "toolTimeout": 60000
+  },
+  "memory": {
+    "slidingWindowSize": 12
+  },
+  "plugins": [
+    { "name": "@openstarry-plugin/context-sliding-window" },
+    { "name": "@openstarry-plugin/standard-function-stdio" },
+    { "name": "@openstarry-plugin/standard-function-fs" },
+    {
+      "name": "@openstarry-plugin/standard-function-exec",
+      "config": {
+        "allowShell": true,
+        "allowedCommands": ["node", "npm", "pnpm", "git", "ls", "cat", "grep", "echo", "where", "dir"],
+        "timeoutMs": 60000
+      }
+    },
+    { "name": "@openstarry-plugin/standard-function-search" },
+    { "name": "@openstarry-plugin/workflow-engine" },
+    { "name": "@openstarry-plugin/standard-core-commands" },
+    { "name": "@openstarry-plugin/standard-model-selector" },
+    { "name": "@openstarry-plugin/provider-local-llama" },
+    { "name": "@openstarry-plugin/guide-character-init" }
+  ],
+  "guide": "default-guide"
+}

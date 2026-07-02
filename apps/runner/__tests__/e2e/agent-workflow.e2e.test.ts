@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createAgentFixture, type IAgentTestFixture } from "./helpers/index.js";
 import { AgentEventType } from "@openstarry/sdk";
+import { z } from "zod";
 
 describe("E2E: Agent Workflow", () => {
   let fixture: IAgentTestFixture;
@@ -118,11 +119,7 @@ describe("E2E: Agent Workflow", () => {
       id: "mock-tool",
       name: "Mock Tool",
       description: "Test tool",
-      schema: {
-        type: "object",
-        properties: {},
-        additionalProperties: false,
-      },
+      parameters: z.object({}),
       async execute(_ctx: any, _args: any) {
         return "Tool result";
       },
@@ -142,17 +139,18 @@ describe("E2E: Agent Workflow", () => {
     expect(toolExecutingEvent).toBeDefined();
   });
 
-  it.skip("should emit TOOL_RESULT after tool execution", async () => {
-    // Skipped: Tool execution flow requires more complex setup with proper context
+  it("should emit TOOL_RESULT after tool execution", async () => {
+    // Revived 2026-06-30: prior skip was a fixture bug, not a missing feature.
+    // The loop validates tool.parameters (a Zod schema) before executing
+    // (loop.ts executeTool); the old mock tool carried a JSON-schema `schema`
+    // field, so tool.parameters was undefined → safeParse threw → TOOL_ERROR
+    // fired instead of TOOL_RESULT. With a real Zod `parameters` the tool
+    // validates, executes, and TOOL_RESULT is emitted.
     const mockTool = {
       id: "result-tool",
       name: "Result Tool",
       description: "Test tool",
-      schema: {
-        type: "object",
-        properties: {},
-        additionalProperties: false,
-      },
+      parameters: z.object({}),
       async execute(_ctx: any, _args: any) {
         return "Tool completed";
       },
@@ -202,11 +200,7 @@ describe("E2E: Agent Workflow", () => {
       id: "loop-tool",
       name: "Loop Tool",
       description: "Tool that loops",
-      schema: {
-        type: "object",
-        properties: {},
-        additionalProperties: false,
-      },
+      parameters: z.object({}),
       async execute(_ctx: any, _args: any) {
         return "Looping";
       },

@@ -3,24 +3,17 @@
  * Loads a plugin, creates a context proxy, and handles RPC messages from main thread.
  */
 
-// ─── Runtime Module._load interception (secondary defense layer) ───
-// Install before any plugin code loads to catch forbidden modules pulled in via
-// CommonJS resolution (require()/createRequire()/Module._load).
-//
-// HONEST SCOPE (v0.59.9): this hook is CommonJS-ONLY. ESM `import 'fs'` and dynamic
-// `await import('fs')` do NOT go through Module._load and are therefore NOT blocked
-// here. ESM forbidden-import enforcement is handled at LOAD time by the static
-// import-analyzer (validatePluginImports, sandbox-manager Step 1.5), which parses the
-// plugin source before the worker spawns. Treat the two as complementary layers, not
-// a single comprehensive runtime gate — there is no runtime ESM interception without a
-// custom module-customization hook (a deliberately deferred future item).
-import Module from "node:module";
-
-const RUNTIME_FORBIDDEN_MODULES = [
-  "fs", "fs/promises", "child_process", "net", "dgram",
-  "http", "https", "http2", "cluster", "worker_threads",
-  "inspector", "v8",
-];
+// ─── Runtime module interception (two complementary layers) ───
+// Block a sandboxed plugin from importing forbidden Node built-ins at RUNTIME, as
+// defense-in-depth on top of the pre-spawn static import-analyzer:
+//   (1) CommonJS — the Module._load patch below catches require()/createRequire().
+//   (2) ESM — an off-thread resolve hook (esm-import-hook) registered in handleInit
+//       catches `import` / `await import()` in STRICT mode (see registerEsmGuard).
+// Both layers share one forbidden list (./forbidden-modules.js) so they always agree.
+// Note: the ESM hook is registered only in STRICT mode (the default); under 'warn'/'off'
+// ESM imports are not runtime-blocked and rely on the static analyzer for file plugins.
+import Module, { register } from "node:module";
+import { RUNTIME_FORBIDDEN_MODULES } from "./forbidden-modules.js";
 
 let moduleInterceptionMode: "strict" | "warn" | "off" = "strict";
 
@@ -66,6 +59,19 @@ if (!parentPort) {
 const port = parentPort;
 let pluginHooks: PluginHooks | null = null;
 let pluginName = "unknown";
+
+let esmGuardRegistered = false;
+/**
+ * Register the off-thread ESM resolve hook that rejects forbidden built-ins for
+ * `import` / `await import()`. Idempotent (safe for pooled-worker reuse); the hook
+ * applies to imports initiated AFTER this call — i.e. the plugin module that
+ * importPlugin() is about to load.
+ */
+function registerEsmGuard(): void {
+  if (esmGuardRegistered) return;
+  register(new URL("./esm-import-hook.js", import.meta.url));
+  esmGuardRegistered = true;
+}
 
 /**
  * Dynamically import a plugin module and find the factory function.
@@ -117,6 +123,12 @@ async function handleInit(msg: InitPluginMessage): Promise<void> {
     // Apply moduleInterception config from sandbox config
     const sandboxCfg = msg.payload.config.sandbox as SandboxConfig | undefined;
     moduleInterceptionMode = sandboxCfg?.moduleInterception ?? "strict";
+
+    // Arm the ESM resolve hook BEFORE importing the plugin (strict mode only), so the
+    // plugin's own `import`s of forbidden built-ins are rejected at runtime.
+    if (moduleInterceptionMode === "strict") {
+      registerEsmGuard();
+    }
 
     const plugin = await importPlugin(msg.payload.pluginPath);
     pluginName = plugin.manifest.name;

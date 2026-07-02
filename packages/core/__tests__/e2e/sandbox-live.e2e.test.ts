@@ -12,7 +12,9 @@
  * Honest scope: the heartbeat stall-kill is NOT asserted here — its monitor fires on a fixed
  * 45s heartbeatCheckIntervalMs cadence (not per-plugin configurable), so a real-time stall test
  * would need a >45s wall-clock wait. That path stays covered by the mocked sandbox-heartbeat.test.ts.
- * The ESM interception gap (Module._load is CommonJS-only) is demonstrated, not papered over.
+ * ESM enforcement has TWO layers, both exercised below: the pre-spawn static analyzer
+ * (for file plugins) AND a runtime off-thread resolve hook in the worker (strict mode),
+ * which closes the v0.59.9-documented Module._load CommonJS-only gap for package-name plugins.
  */
 
 import { describe, it, expect, beforeAll } from "vitest";
@@ -131,6 +133,24 @@ describe("sandbox-live e2e (real node:worker_threads)", () => {
           CTX,
         ),
       ).rejects.toThrow(/import|forbidden/i);
+    } finally {
+      await mgr.shutdownAll();
+    }
+  }, 30000);
+
+  it("blocks an ESM forbidden import at RUNTIME for a package-name plugin (no static analysis; loader hook)", async () => {
+    const mgr = createPluginSandboxManager(makeDeps(makeBus()));
+    try {
+      // withRefPath=false → the static import-analyzer is SKIPPED (no file path on the
+      // manifest), so ONLY the runtime ESM resolve hook (registered in the worker in
+      // strict mode) can catch the fixture's top-level `import "node:child_process"`.
+      // This proves runtime ESM enforcement, independent of the pre-spawn analyzer.
+      await expect(
+        mgr.loadInSandbox(
+          pluginRef("fixture-esm-runtime", "esm-import-forbidden-plugin.mjs", { enabled: true, memoryLimitMb: 128 }, false),
+          CTX,
+        ),
+      ).rejects.toThrow(/forbidden|child_process|SANDBOX_MODULE_BLOCKED/i);
     } finally {
       await mgr.shutdownAll();
     }

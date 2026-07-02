@@ -13,8 +13,42 @@ All configuration files are placed in this directory for easy management.
 | `mcp-agent.json` | MCP-enabled agent | stdio, fs, guide, mcp-server | Expose tools via Model Context Protocol |
 | `full-agent.json` | All features enabled | stdio, fs, skill, guide, websocket, web-ui, devtools | Development and demo |
 | `phase6-agent.json` | Phase 6 plugin demo (added 2026-06-11) | basic set + vasana-engine, mesh, api-runtime, provider-claude-cli | Provable activation path for the Phase 6 plugin-form deliveries; zero-API-key via claude CLI |
+| **`daily.json`** ⭐ | **Daily driver** (assistant + coding + automation) | stdio, fs, exec-guard, search, workflow, core-commands, model-selector, claude-cli, guide | **Recommended day-to-day engine on your Claude subscription (claude-cli). Tools work via prompted tool-calling.** |
+| `daily-local.json` | Daily driver, fully on-prem | same toolset, `provider-local-llama` (Ollama) | Same as `daily.json` but inference runs on a local Ollama model — no cloud, data stays on the machine |
 
-## Usage
+## Daily Driver — quickstart ⭐
+
+Your own Ten-Tenets agent engine for everyday use (assistant + coding + automation), on your
+own Claude subscription — no API key, no cloud lock-in.
+
+```bash
+# 0. One-time: make sure the local claude CLI is logged in (uses your subscription).
+claude auth status          # expect loggedIn: true
+#   if not: claude auth login --claudeai   (authorize in the browser; auto-completes)
+
+# 1. Build once (covers the workspace + sibling plugins).
+pnpm build
+
+# 2. Start your daily driver.
+node apps/runner/dist/bin.js start --config configs/daily.json
+#   continue your previous session:        ... start --config configs/daily.json --resume
+#   fully on-prem (needs Ollama running):  ... start --config configs/daily-local.json
+```
+
+What it can do (the model calls these tools itself):
+`fs.read/write/list/mkdir/delete` · `code.search` (grep) · `code.glob` · `exec.run`
+(guarded shell: node/npm/git/… ) · `workflow:execute`/`workflow:status` (automation).
+Commands: `/help` `/quit` `/reset` `/model` `/metrics` `/workflow <file.yaml>`.
+
+Tune `configs/daily.json` freely — swap the model (`cognition.model`: sonnet/opus),
+extend the `exec.run` allowlist (`standard-function-exec` config), or change the provider
+plugin to go fully local (`provider-local-llama` for Ollama, `provider-lmstudio` for LM Studio).
+
+> On-prem note: `daily-local.json` expects Ollama at `127.0.0.1:11434` with a tool-capable model
+> pulled (e.g. `ollama pull qwen2.5-coder`). If a prior session set a bad host, reset it in the
+> REPL with `/provider login ollama http://127.0.0.1:11434`.
+
+## Usage (other configs)
 
 ```bash
 # From the openstarry root directory:

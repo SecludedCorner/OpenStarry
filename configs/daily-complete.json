@@ -1,0 +1,77 @@
+{
+  "identity": {
+    "id": "daily-complete",
+    "name": "Daily Driver (complete mind)",
+    "description": "daily.json + the 第七末那識 (manas) layer wired live as a SAFETY-GATED daily engine: vedana-sensor-core (受蘊 feedback) + gear-arbiter-static (gear routing) + volition-rule-engine (IVolition checkpoint, mode=confirm) + confirmation-gate-standard. State-modifying/destructive calls (fs.write/mkdir/delete) are gated by a VISIBLE interactive confirm — type y to allow, anything else or a 45s timeout denies (default-deny), and on denial the model is told the user declined (pushInput note). Non-interactive/piped sessions fail closed: the gate auto-denies instead of hanging (block+announce). Set the volition mode to \"block\" for veto-without-asking, or \"allow\" to disable the hard rules. klesha/threshold caveat unchanged: the klesha modulation layer is live and e2e-proven but behaviorally latent under a capable cloud model (self-regulates before thresholds engage) and unobservable on the tool-less LM Studio local path — its value would surface only with a tool-capable local model that over-loops (untested). Tenet-conformant: every capability is a plugin; core untouched.",
+    "version": "0.1.0"
+  },
+  "cognition": {
+    "provider": "claude-cli",
+    "model": "sonnet",
+    "temperature": 0.7,
+    "maxTokens": 8192,
+    "maxToolRounds": 12
+  },
+  "capabilities": {
+    "tools": [
+      "fs.read", "fs.write", "fs.list", "fs.mkdir", "fs.delete",
+      "exec.run",
+      "code.search", "code.glob",
+      "workflow:execute", "workflow:status"
+    ],
+    "allowedPaths": ["."]
+  },
+  "policy": {
+    "maxConcurrentTools": 1,
+    "toolTimeout": 60000
+  },
+  "memory": {
+    "slidingWindowSize": 12
+  },
+  "kleshaModulation": {
+    "baseThreshold": 0.6,
+    "minThreshold": 0.3,
+    "maxThreshold": 0.9,
+    "weights": {
+      "sneha": -0.15,
+      "mana": 0.15
+    }
+  },
+  "plugins": [
+    { "name": "@openstarry-plugin/context-sliding-window" },
+    { "name": "@openstarry-plugin/memory-context" },
+    { "name": "@openstarry-plugin/memory-deposit" },
+    { "name": "@openstarry-plugin/standard-function-stdio" },
+    { "name": "@openstarry-plugin/standard-function-fs" },
+    {
+      "name": "@openstarry-plugin/standard-function-exec",
+      "config": {
+        "allowShell": true,
+        "allowedCommands": ["node", "npm", "pnpm", "git", "ls", "cat", "grep", "echo", "where", "dir"],
+        "timeoutMs": 60000
+      }
+    },
+    { "name": "@openstarry-plugin/standard-function-search" },
+    { "name": "@openstarry-plugin/workflow-engine" },
+    { "name": "@openstarry-plugin/standard-core-commands" },
+    { "name": "@openstarry-plugin/standard-model-selector" },
+    { "name": "@openstarry-plugin/provider-claude-cli" },
+    { "name": "@openstarry-plugin/guide-character-init" },
+
+    { "name": "@openstarry-plugin/vedana-sensor-core" },
+    { "name": "@openstarry-plugin/gear-arbiter-static" },
+    {
+      "name": "@openstarry-plugin/volition-rule-engine",
+      "config": { "mode": "confirm" }
+    },
+    {
+      "name": "@openstarry-plugin/confirmation-gate-standard",
+      "config": {
+        "bypassCategories": ["informational", "read_only"],
+        "bypassGears": [],
+        "userPromptTimeoutMs": 45000
+      }
+    }
+  ],
+  "guide": "default-guide"
+}
